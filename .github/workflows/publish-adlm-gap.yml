@@ -3,21 +3,36 @@ name: Publish adlm-gap on /TR
 on:
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   publish-TR:
     name: Submit adlm-gap to Echidna
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
+      - name: Render and package adlm-gap
+        run: |
+          package=$(mktemp -d)
+          curl --fail --silent --show-error --get \
+            --data-urlencode "type=respec" \
+            --data-urlencode "url=https://w3c.github.io/afrlreq/gap-analysis/adlm-gap.html?specStatus=DNOTE&shortName=adlm-gap" \
+            --dump-header "$package/headers" \
+            --output "$package/Overview.html" \
+            https://www.w3.org/publications/spec-generator/
+          grep -Eiq '^x-errors-count: 0[[:space:]]*$' "$package/headers"
+          mapfile -t assets < <(sed -n '/^images\//p' gap-analysis/echidna-adlm-gap)
+          tar -cf "$RUNNER_TEMP/adlm-gap.tar" \
+            -C "$package" Overview.html -C "$GITHUB_WORKSPACE/gap-analysis" "${assets[@]}"
       - name: Submit publication request
         env:
           ECHIDNA_TOKEN: ${{ secrets.TR_TOKEN_ADLM_GAP }}
         run: |
           : "${ECHIDNA_TOKEN:?Set the TR_TOKEN_ADLM_GAP repository secret}"
           request_id=$(curl --fail-with-body --silent --show-error \
-            --data-urlencode "url=https://w3c.github.io/afrlreq/gap-analysis/echidna-adlm-gap" \
-            --data-urlencode "decision=https://lists.w3.org/Archives/Public/www-international/2016AprJun/0046.html" \
-            --data-urlencode "token=$ECHIDNA_TOKEN" \
+            --form "tar=@$RUNNER_TEMP/adlm-gap.tar" \
+            --form-string "decision=https://lists.w3.org/Archives/Public/www-international/2016AprJun/0046.html" \
+            --form-string "token=$ECHIDNA_TOKEN" \
             https://labs.w3.org/echidna/api/request)
           printf 'Echidna status: https://labs.w3.org/echidna/api/status?id=%s\n' "$request_id"
